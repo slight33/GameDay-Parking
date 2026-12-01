@@ -463,4 +463,51 @@ body {
 .host-line a {
   color: inherit;
 }
+/* Two cards side by side on wide screens, stacked on narrow ones. */
+.help-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+}
+
+/* Each team member's card: white, like the spot cards. */
+.help-card {
+  padding: 1.25rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--paint);
+  border-radius: 8px;
+}
+
+.help-card h3 {
+  margin: 0 0 0.5rem;
+}
+
+.help-card p {
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}
+
+.help-list {
+  padding-left: 1.25rem;
+  line-height: 1.6;
+}
+
+/* A question you can click to open. */
+.help-faq {
+  margin-bottom: 0.5rem;
+  padding: 0.75rem 1rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.help-faq summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.help-faq p {
+  margin: 0.75rem 0 0;
+}
 /* <<< END DASHBOARD */

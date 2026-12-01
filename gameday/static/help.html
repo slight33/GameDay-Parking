@@ -1,0 +1,75 @@
+<!--Ai Generated-->
+<!--Help page: tells people how to reach the team if something is wrong with the project.
+    Shows both team members' contact details, what to include in a message, and a few common questions.
+    The sidebar is added by sidebar.js, and the styles for this page are in home_style.css (Help page section).-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Help · GameDay Parking</title>
+  <link rel="stylesheet" href="/static/home_style.css">
+  <link rel="stylesheet" href="/static/sidebar.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="btn btn-ghost" href="/">&larr; All events</a>
+      <span class="brand">GameDay Parking</span>
+    </div>
+  </header>
+
+  <main class="page">
+    <h1 class="page-title">Need help?</h1>
+    <p class="muted">If something isn't working or looks wrong, email either of us and we'll get back to you.</p>
+
+    <!-- Contact cards: one for each team member. -->
+    <h2 class="section-title">Contact the team</h2>
+    <div class="help-grid">
+      <section class="help-card" aria-labelledby="sean-name">
+        <h3 id="sean-name">Sean Light</h3>
+        <p><a href="mailto:seanlight@lewisu.edu">seanlight@lewisu.edu</a></p>
+        <a class="btn btn-accent"
+           href="mailto:seanlight@lewisu.edu?subject=GameDay%20Parking%20help">Email Sean</a>
+      </section>
+
+      <section class="help-card" aria-labelledby="michael-name">
+        <h3 id="michael-name">Michael Anzuini</h3>
+        <p><a href="mailto:Michaelranzuini@lewisu.edu">Michaelranzuini@lewisu.edu</a></p>
+        <a class="btn btn-accent"
+           href="mailto:Michaelranzuini@lewisu.edu?subject=GameDay%20Parking%20help">Email Michael</a>
+      </section>
+    </div>
+
+    <!-- What to put in the email so we can fix the problem faster. -->
+    <h2 class="section-title">What to include in your message</h2>
+    <ul class="help-list">
+      <li>What you were trying to do (for example, book a spot or create a listing).</li>
+      <li>What happened instead, and any error message you saw.</li>
+      <li>The event name and the page you were on.</li>
+      <li>The username you signed in with (never send your password).</li>
+    </ul>
+
+    <!-- Common questions. Each one opens and closes when clicked. -->
+    <h2 class="section-title">Common questions</h2>
+    <details class="help-faq">
+      <summary>How do I cancel a booking?</summary>
+      <p>Go to <a href="/my_bookings">My bookings</a> and use the cancel button on the booking. Cancelling is only available while the cancellation rule allows it.</p>
+    </details>
+    <details class="help-faq">
+      <summary>How do I list my own parking spot?</summary>
+      <p>Choose <a href="/host_upgrade">Become a host</a> in the menu. Once you're a host, you can add spots from Create listing.</p>
+    </details>
+    <details class="help-faq">
+      <summary>I can't see my bookings or I was signed out.</summary>
+      <p>Try <a href="/login">logging in</a> again. If the problem keeps happening, email us using the details above.</p>
+    </details>
+    <details class="help-faq">
+      <summary>An event is missing or has the wrong details.</summary>
+      <p>Events are updated automatically, so it may appear shortly. If it still looks wrong, email us the event name.</p>
+    </details>
+  </main>
+
+  <script src="/static/js/sidebar.js"></script>
+</body>
+</html>

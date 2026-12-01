@@ -39,6 +39,8 @@
   brand.href = "/";
   brand.textContent = "GameDay Parking";
   nav.append(brand, link("/", "Events"));
+  
+  nav.append(link("/help", "Help"));
 
   // The dark layer behind the sidebar on phones. Tapping it closes the sidebar.
   const backdrop = document.createElement("div");

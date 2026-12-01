@@ -757,4 +757,8 @@ def my_listings_page():
 @app.get("/dashboard", include_in_schema=False)
 def dashboard_page():
     return FileResponse(STATIC / "dashboard.html")
+
+@app.get("/help", include_in_schema=False)
+def help_page():
+    return FileResponse(STATIC / "help.html")
 # <<< END DASHBOARD
