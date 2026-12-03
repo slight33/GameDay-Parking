@@ -11,6 +11,9 @@ import threading
 import stripe
 from .models import Booking
 from datetime import datetime
+from io import BytesIO
+from PIL import Image, ImageOps, UnidentifiedImageError
+
 
 # returns if an address is vaild or not
 CENSUS_URL = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress"
@@ -158,3 +161,20 @@ def receipt_url(payment_intent_id: str) -> str | None:
     latest = getattr(pi, "latest_charge", None)       # the charge that paid for this booking
     return getattr(latest, "receipt_url", None)
 # <<< END DASHBOARD
+
+# image upload:
+MAX_PHOTO_SIDE = 1600   # longest side in pixels after resizing
+
+# Turns an uploaded image into a small JPEG, or returns None if the file isn't a readable image.
+# Saving a new copy also leaves out the hidden metadata, like the GPS location where the photo was taken.
+def prepare_photo(raw: bytes) -> bytes | None:
+    try:
+        img = Image.open(BytesIO(raw))
+        img = ImageOps.exif_transpose(img)   # phones store "which way is up" in the metadata, so apply it first
+        img = img.convert("RGB")             # JPEG can't store transparency
+        img.thumbnail((MAX_PHOTO_SIDE, MAX_PHOTO_SIDE))   # shrinks only if larger, keeping the shape
+        out = BytesIO()
+        img.save(out, "JPEG", quality=80, optimize=True)
+        return out.getvalue()
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError):
+        return None

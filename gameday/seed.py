@@ -1,40 +1,66 @@
-"""python seed.py — adds sample parking listings for the starting events, owned by a demo host (host1 / password1)."""
-import bcrypt
-from app.models import init_db, SessionLocal, User, Listing, Event
-from app.services import place
-from datetime import datetime
+"""python seed.py — adds demo parking listings around each stadium's next few events, owned by one demo host
+(demohost / password1). Load the home page once first, so the Ticketmaster sync has filled in the events.
+Safe to run again: events that already have demo listings are skipped."""
+import math, random
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-CHICAGO = ZoneInfo("America/Chicago")
+import bcrypt
+from app.models import init_db, SessionLocal, User, Listing, Event
+from app.services import haversine_m
+from app.venues import VENUES
 
-# Combines an event's date ("2026-11-15") with a time ("09:00") into a full Chicago date-time.
-def at(date_str: str, hhmm: str) -> datetime:
-    return datetime.fromisoformat(f"{date_str} {hhmm}").replace(tzinfo=CHICAGO)
+EVENTS_PER_VENUE = 3     # how many upcoming events per stadium get demo spots
+SPOTS_PER_EVENT = 4      # how many demo spots each of those events gets
+SECURITY = ["Gated driveway", "Camera on garage", "Well-lit street", "Host home during the event", ""]
+
+# Returns the point that's a given number of meters from (lat, lng), in a given compass direction.
+def offset(lat, lng, meters, bearing_deg):
+    b = math.radians(bearing_deg)
+    dlat = meters * math.cos(b) / 110540
+    dlng = meters * math.sin(b) / (111320 * math.cos(math.radians(lat)))
+    return lat + dlat, lng + dlng
+
+random.seed(42)   # same "random" spots every time, so results are repeatable
 init_db()
 with SessionLocal() as s:
-    # Only run once: if any listings exist, leave the database alone.
-    if s.query(Listing).first():
-        raise SystemExit("Listings already exist, so nothing was added.")
-
-    # Reuse the demo host if it's already there, otherwise create it.
-    host = s.query(User).filter(User.username == "host1").first()
+    # Reuse the demo host if it already exists, otherwise create it.
+    host = s.query(User).filter(User.username == "demohost").first()
     if not host:
         pw = bcrypt.hashpw(b"password1", bcrypt.gensalt()).decode()
-        host = User(name="Harper Host", username="host1", email="host1@example.com", phone="555-0101",
-                    pw_hash=pw, role="host", address="100 S Michigan Ave, Chicago, IL")
+        host = User(name="Demo Host", username="demohost", email="demohost@example.com", phone="555-0100",
+                    pw_hash=pw, role="host", address="Demo address")
         s.add(host)
-        s.flush()   # gives host an id before the listings use it
+        s.flush()   # gives the host an id before the listings use it
 
-    # event id, address, price, start, end, overstay fee, security, stacked
-    for ev, addr, price, st, en, ov, sec, stk in [
-            ("v1", "410 E 18th St, Chicago, IL", 15, "09:00", "18:00", 0, "Gated driveway, camera on garage", True),
-            ("v1", "77 W Roosevelt Rd, Chicago, IL", 25, "09:00", "18:00", 10, "Lit lot, attendant on site", False),
-            ("v2", "1900 W Madison St, Chicago, IL", 30, "16:00", "23:00", 15, "Private driveway", True)]:
-        e = s.get(Event, ev)
-        p = place(addr, e.lat, e.lng)   # real geocode, then distance and walking time from the venue
-        if not p:
-            raise SystemExit(f"Couldn't find {addr}, so nothing was added.")
-        s.add(Listing(host_id=host.id, event_id=ev, address=addr, price=price, start_at=at(e.date, st), end_at=at(e.date, en),
-                      overstay=ov, security=sec, stacked=stk, **p))
+    today = datetime.now().strftime("%Y-%m-%d")
+    added = 0
+    for venue in VENUES:
+        events = (s.query(Event)
+                  .filter(Event.venue_id == venue["tm_id"], Event.date >= today)
+                  .order_by(Event.date, Event.time).limit(EVENTS_PER_VENUE).all())
+        if not events:
+            print(f"No upcoming events for {venue['name']}. Load the home page first so the sync runs.")
+            continue
+
+        for e in events:
+            # Skip events that already have demo spots, so running this again doesn't add duplicates.
+            if s.query(Listing).filter(Listing.event_id == e.id, Listing.host_id == host.id).first():
+                continue
+
+            # Each spot opens 3 hours before the event and closes 4 hours after it starts, in the venue's time zone.
+            starts = datetime.fromisoformat(f"{e.date} {e.time}").replace(tzinfo=ZoneInfo(e.timezone))
+            for n in range(SPOTS_PER_EVENT):
+                # A random point 300 to 1,500 meters from the stadium, in a random direction.
+                lat, lng = offset(e.lat, e.lng, random.randint(300, 1500), random.randint(0, 359))
+                dist = round(haversine_m(e.lat, e.lng, lat, lng))
+                s.add(Listing(host_id=host.id, event_id=e.id, address=f"Demo spot {n + 1} near {venue['name']}",
+                              price=random.choice([15, 20, 25, 30, 40]),
+                              start_at=starts - timedelta(hours=3), end_at=starts + timedelta(hours=4),
+                              overstay=random.choice([0, 5, 10]), security=random.choice(SECURITY),
+                              stacked=random.random() < 0.3,
+                              lat=lat, lng=lng, dist=dist, walk=max(1, round(dist / 80))))
+                added += 1
+
     s.commit()
-    print("Added sample listings.")
+    print(f"Added {added} demo listings.")

@@ -10,7 +10,7 @@ const eventId = new URLSearchParams(location.search).get("event");
 const results = document.getElementById("results");
 // "2026-11-15T15:00:00+00:00" -> "9:00 AM" in the visitor's own time zone.
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-const NS = "http://www.w3.org/2000/svg";   // SVG shapes (the map) must be created in this namespace
+
 
 // Small helpers --------------------------------------------------------------------------
 
@@ -22,13 +22,6 @@ function el(tag, props = {}, ...kids) {
   return node;
 }
 
-// Same idea for SVG elements. attrs are set as attributes; text (optional) becomes the element's text.
-function svg(tag, attrs = {}, text) {
-  const node = document.createElementNS(NS, tag);
-  for (const k in attrs) node.setAttribute(k, attrs[k]);
-  if (text != null) node.textContent = text;
-  return node;
-}
 
 const miles = (m) => (m / 1609.34).toFixed(2) + " mi";
 const money = (n) => "$" + Number(n).toFixed(2).replace(/\.00$/, "");
@@ -44,7 +37,52 @@ function formatWhen(date, time) {
 function showMessage(className, text) {
   results.replaceChildren(el("p", { className, textContent: text }));
 }
+// ---- The photo viewer: one large photo at a time, with arrows to move between them. ----
+const viewer = el("dialog", { className: "viewer" });
+viewer.innerHTML = `
+  <button type="button" class="viewer-close" aria-label="Close">&times;</button>
+  <img class="viewer-img" alt="">
+  <div class="viewer-nav">
+    <button type="button" class="viewer-prev" aria-label="Previous photo">&#8249;</button>
+    <span class="viewer-count"></span>
+    <button type="button" class="viewer-next" aria-label="Next photo">&#8250;</button>
+  </div>`;
+document.body.append(viewer);
 
+const viewerImg = viewer.querySelector(".viewer-img");
+let viewerPhotos = [], viewerIndex = 0;
+
+// Shows photo number i, wrapping around at either end.
+function showPhoto(i) {
+  const n = viewerPhotos.length;
+  viewerIndex = (i + n) % n;
+  viewerImg.src = API + viewerPhotos[viewerIndex];
+  viewerImg.alt = `Photo ${viewerIndex + 1} of the parking spot`;
+  viewer.querySelector(".viewer-count").textContent = `${viewerIndex + 1} of ${n}`;
+}
+
+// Opens the viewer on a listing's first photo. The arrows hide when there's only one photo.
+function openViewer(photos) {
+  viewerPhotos = photos;
+  viewer.querySelector(".viewer-prev").hidden = viewer.querySelector(".viewer-next").hidden = photos.length < 2;
+  showPhoto(0);
+  viewer.showModal();
+}
+
+// The "Photos (3)" button on a card. stopPropagation keeps the click from also selecting the card and moving the map.
+function photosButton(photos) {
+  const btn = el("button", { type: "button", className: "btn photos-btn", textContent: `Photos (${photos.length})` });
+  btn.addEventListener("click", (e) => { e.stopPropagation(); openViewer(photos); });
+  return btn;
+}
+
+viewer.querySelector(".viewer-close").addEventListener("click", () => viewer.close());
+viewer.querySelector(".viewer-prev").addEventListener("click", () => showPhoto(viewerIndex - 1));
+viewer.querySelector(".viewer-next").addEventListener("click", () => showPhoto(viewerIndex + 1));
+viewer.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") showPhoto(viewerIndex - 1);
+  if (e.key === "ArrowRight") showPhoto(viewerIndex + 1);
+});
 // Loading the data ------------------------------------------------------------------------
 
 // Asks the backend for this event and its spots in ONE request, then draws the page.
@@ -69,6 +107,7 @@ async function load() {
 // Drawing the page -------------------------------------------------------------------------
 
 // Fills in the heading, then either the empty message or the map and list.
+// Fills in the heading, then either the empty message or the map and list.
 function render(ev, listings) {
   document.title = ev.name + " parking · GameDay Parking";
   document.getElementById("event-title").textContent = ev.name;
@@ -80,74 +119,93 @@ function render(ev, listings) {
     return;
   }
 
-  const cards = [], pins = [];   // kept so that clicking a pin can highlight its card, and the other way round
+  const cards = [], markers = [];   // kept so that clicking a pin can highlight its card, and the other way round
+  let map;                          // the Leaflet map, created once its box is on the page
 
   // Marks spot number i as selected in both the map and the list.
   const highlight = (i) => {
     cards.forEach((c, j) => c.classList.toggle("on", i === j));
-    pins.forEach((p, j) => p.classList.toggle("on", i === j));
+    markers.forEach((m, j) => m.getElement()?.classList.toggle("on", i === j));
   };
-
-  // ---- The map ----
-  // Drawn as an SVG from the latitude/longitude we already have, so it makes no calls to a map service and costs nothing.
-  const W = 420, H = 340, cx = W / 2, cy = H / 2;
-  // Convert each spot's position to metres east/north of the venue (1 degree of latitude is about 110,540 m).
-  const offsets = listings.map((l) => ({
-    dx: (l.lng - ev.lng) * Math.cos((ev.lat * Math.PI) / 180) * 111320,
-    dy: (ev.lat - l.lat) * 110540,   // minus, because on screen "down" is south
-  }));
-  // Scale the map so the farthest spot (plus a margin) fits inside it. radius is the map's size in pixels.
-  const reach = Math.max(300, ...listings.map((l) => l.dist)) * 1.25;
-  const radius = Math.min(cx, cy) - 22;
-
-  const map = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "map", role: "img", "aria-label": "Map of parking spots around " + ev.venue });
-  // Two dashed rings with their distances, so the pins have a sense of scale.
-  [0.5, 1].forEach((f) => {
-    map.append(svg("circle", { class: "map-ring", cx, cy, r: radius * f }));
-    map.append(svg("text", { class: "map-label", x: cx, y: cy - radius * f - 4 }, miles(reach * f)));
-  });
-  // The venue sits in the middle.
-  map.append(svg("rect", { class: "map-venue", x: cx - 9, y: cy - 9, width: 18, height: 18 }));
-  map.append(svg("text", { class: "map-venue-label", x: cx, y: cy + 24 }, ev.venue));
-  // One numbered pin per spot. Pins can be used with the keyboard (Enter or Space) as well as the mouse.
-  listings.forEach((l, i) => {
-    const pin = svg("g", {
-      class: "pin", tabindex: 0, role: "button",
-      "aria-label": `Spot ${i + 1}: ${money(l.price)}, ${l.walk} minute walk`,
-      transform: `translate(${cx + (offsets[i].dx / reach) * radius},${cy + (offsets[i].dy / reach) * radius})`,
-    });
-    pin.append(svg("circle", { r: 12 }), svg("text", { y: 4.5 }, String(i + 1)));
-    pin.addEventListener("click", () => { highlight(i); cards[i].scrollIntoView({ block: "nearest", behavior: "smooth" }); });
-    pin.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pin.dispatchEvent(new Event("click")); } });
-    pins.push(pin);
-    map.append(pin);
-  });
 
   // ---- The list ----
   // One card per spot: address, price, distance, walking time, hours, flags and security details.
   const list = el("ul", { className: "spot-list" }, listings.map((l, i) => {
     const card = el("li", { className: "spot" },
       el("div", { className: "spot-top" },
-      el("strong", {}, el("span", { className: "spot-num", textContent: String(i + 1) }), l.address),
-      el("span", { className: "spot-price", textContent: money(l.price) })),
+        el("strong", {}, el("span", { className: "spot-num", textContent: String(i + 1) }), l.address),
+        el("span", { className: "spot-price", textContent: money(l.price) })),
       el("p", { className: "spot-line muted", textContent: `${miles(l.dist)} from the venue · ${l.walk} min walk` }),
       el("p", { className: "spot-line muted", textContent: `Available ${clock(l.start_at)}–${clock(l.end_at)}` }),
-      el("p", { className: "spot-line muted", textContent: `Available ${l.start_at}–${l.end_at}` }),
       el("div", {},
         l.stacked ? el("span", { className: "flag", textContent: "Stacked parking" }) : "",
         l.overstay > 0 ? el("span", { className: "flag", textContent: money(l.overstay) + " overstay fee / 15 min" }) : ""),
       l.security ? el("p", { className: "spot-line", textContent: "Security: " + l.security }) : "",
-      // "Book this spot" opens the booking page and puts the spot's id in the address (booking.html?listing=l1a2b3c4),
-      // the same way the home page cards pass the event id to this page.
-      el("a", { className: "btn btn-accent book-btn", href: `/static/booking.html?listing=${encodeURIComponent(l.id)}`, textContent: "Book this spot" }));
-    card.addEventListener("click", () => highlight(i));
+      el("div", { className: "spot-actions" },
+        el("a", { className: "btn btn-accent book-btn", href: `/static/booking.html?listing=${encodeURIComponent(l.id)}`, textContent: "Book this spot" }),
+        l.photos.length ? photosButton(l.photos) : ""));
+    // Clicking a card highlights its pin, centers the map on it, and opens its popup.
+    card.addEventListener("click", () => {
+      highlight(i);
+      map.panTo(markers[i].getLatLng());
+      markers[i].openPopup();
+    });
     cards.push(card);
     return card;
   }));
 
+  // The map's box has to be on the page before Leaflet can draw into it.
+  // The map stays fixed on the left; the list scrolls by itself on the right.
+  const mapBox = el("div", { className: "spot-map" });
+  const panel = el("div", { className: "spot-panel" }, list);
   results.replaceChildren(
     el("p", { className: "muted", textContent: listings.length + (listings.length === 1 ? " spot" : " spots") + ", closest first" }),
-    el("div", { className: "browse-layout" }, map, list));
+    el("div", { className: "browse-layout" }, mapBox, panel));
+
+  // ---- The map ----
+  // Scroll-wheel zoom is off so scrolling the page doesn't zoom the map. The + and - buttons still work.
+  map = L.map(mapBox, { scrollWheelZoom: false });
+  // Plain gray base map, with no labels or building symbols.
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 16,
+    attribution: "Tiles &copy; Esri",
+  }).addTo(map);
+
+  // Street and place names on top. Delete this part if you want no labels at all.
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 16,
+  }).addTo(map);
+
+  // The venue: a yellow dot with its name always showing.
+  L.circleMarker([ev.lat, ev.lng], { radius: 9, color: "#24282C", weight: 3, fillColor: "#F2C230", fillOpacity: 1 })
+    .bindTooltip(ev.venue, { permanent: true, direction: "bottom", offset: [0, 10] })
+    .addTo(map);
+
+  // One numbered pin per spot, matching the numbers in the list.
+  listings.forEach((l, i) => {
+    const icon = L.divIcon({ className: "map-pin", html: `<span>${i + 1}</span>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+    // The popup is built with el() so text from the database can't run as code.
+    const popup = el("div", {},
+      el("strong", { textContent: money(l.price) }),
+      el("div", { textContent: `${l.walk} min walk · ${miles(l.dist)}` }),
+      el("div", { className: "spot-actions" },
+        el("a", { className: "btn btn-accent book-btn", href: `/static/booking.html?listing=${encodeURIComponent(l.id)}`, textContent: "Book this spot" }),
+        l.photos.length ? photosButton(l.photos) : ""));
+    const marker = L.marker([l.lat, l.lng], { icon, title: `Spot ${i + 1}: ${money(l.price)}` })
+      .bindPopup(popup)
+      .addTo(map);
+      marker.on("click", () => {
+      highlight(i);
+      // Scroll only the list (not the page) so this spot's card sits in the middle of it.
+      const card = cards[i];
+      panel.scrollTo({ top: card.offsetTop - panel.clientHeight / 2 + card.offsetHeight / 2, behavior: "smooth" });
+    });
+    markers.push(marker);
+  });
+
+  // Zoom to fit the venue and every spot.
+  const bounds = L.latLngBounds([[ev.lat, ev.lng], ...listings.map((l) => [l.lat, l.lng])]);
+  map.fitBounds(bounds, { padding: [30, 30], maxZoom: 16 });
 }
 
 load();

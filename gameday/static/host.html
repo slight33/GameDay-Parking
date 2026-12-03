@@ -105,7 +105,15 @@ continueBtn.addEventListener("click", async () => {
       continueBtn.disabled = false;
       return;
     }
-    window.location.href = "/";   // back to the home page as a host
+        // Offer to add photos now. Closing the pop-up, with or without photos, goes to the home page.
+    if (window.openPhotos) {
+      window.openPhotos({
+        intro: "You're now a host! Add photos of your spot now, or later from Spot photos in the sidebar.",
+        onClose: () => { window.location.href = "/"; },
+      });
+    } else {
+      window.location.href = "/";
+    }
   } catch (err) {
     msg.className = "msg bad"; msg.textContent = "Couldn't reach the server. Is it running?";
     continueBtn.disabled = false;
@@ -163,5 +171,6 @@ form.addEventListener("submit", async (e) => {
   }
 });
 </script>
+<script src="/static/js/photos.js"></script>
 </body>
 </html>

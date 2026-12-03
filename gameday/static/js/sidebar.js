@@ -7,6 +7,13 @@
     : "https://gameday-parking.onrender.com";
   const TOKEN_KEY = "gdp-token";
 
+    // Loads the photos pop-up once, so any page with the sidebar can open it.
+  if (!window.openPhotos) {
+    const script = document.createElement("script");
+    script.src = "/static/js/photos.js";
+    document.head.append(script);
+  }
+
   // Makes one sidebar link, and marks it if it's the page you're on.
   function link(href, text) {
     const a = document.createElement("a");
@@ -84,7 +91,12 @@
 
     nav.append(link("/my_bookings", "My bookings"), link("/dashboard", "Dashboard"));
     if (user.role === "host") {
-      nav.append(link("/my_listings", "My listings"), link("/create_listing", "Create listing"));
+      const photos = document.createElement("button");
+      photos.type = "button";
+      photos.className = "sidebar-link";
+      photos.textContent = "Spot photos";
+      photos.addEventListener("click", () => window.openPhotos && window.openPhotos());
+      nav.append(link("/my_listings", "My listings"), link("/create_listing", "Create listing"), photos);
     } else {
       nav.append(link("/host_upgrade", "Become a host"));
     }

@@ -153,7 +153,8 @@ class EventOut(BaseModel):
 # ListingOut: What the API sends for one parking spot. dist is in metres and walk in minutes, both measured from the venue.
 class ListingOut(BaseModel):
     id: str; address: str; price: float; start_at: datetime; end_at: datetime; overstay: float
-    security: str; stacked: bool; lat: float; lng: float; dist: int; walk: int
+    security: str; stacked: bool; lat: float; lng: float; dist: int; walk: int; 
+    photos: list[str] = []   # links to the host's spot photos, in display order
     model_config = {"from_attributes": True}
 
 # EventSpots: One event together with its spots, so the browse page needs only ONE request.
@@ -189,10 +190,19 @@ def event_listings(event_id: str, db: DB, response: Response):
         raise HTTPException(404, "Event not found.")
     response.headers["Cache-Control"] = "public, max-age=15"
     spots = db.query(Listing).filter(Listing.event_id == e.id, Listing.active).order_by(Listing.dist).all()
+        # One query for every host's photo ids, then grouped by host, in display order.
+    host_ids = {l.host_id for l in spots}
+    photo_rows = (db.query(SpotPhoto.id, SpotPhoto.host_id)
+                  .filter(SpotPhoto.host_id.in_(host_ids))
+                  .order_by(SpotPhoto.position).all())
+    photos_by_host = {}
+    for photo_id, host_id in photo_rows:
+        photos_by_host.setdefault(host_id, []).append(f"/photos/{photo_id}")
     return EventSpots(
         event=EventOut(id=e.id, name=e.name, venue=e.venue, date=e.date, time=e.time,
                        lat=e.lat, lng=e.lng, spots=len(spots)),
-        listings=[ListingOut.model_validate(l) for l in spots])
+                listings=[ListingOut.model_validate(l).model_copy(update={"photos": photos_by_host.get(l.host_id, [])})
+                  for l in spots])
 
 
 # ---------- host upgrade ----------
@@ -724,6 +734,73 @@ def booking_receipt(booking_id: str, u: Me, db: DB):
         raise HTTPException(404, "Stripe doesn't have a receipt page for this payment.")
     return {"url": url}
 # <<< END DASHBOARD (new section)
+
+# ---------- spot photos ----------
+from .models import SpotPhoto
+from .services import prepare_photo
+MAX_PHOTOS = 5
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024   # 5 MB, before resizing
+ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
+
+class PhotoOut(BaseModel):
+    id: str
+    url: str
+
+# POST /host/photos: a host uploads one photo of their spot. It's resized, stripped of metadata, and saved.
+@app.post("/host/photos", response_model=PhotoOut, status_code=201)
+def upload_photo(u: Me, db: DB, photo: UploadFile = File(...)):
+    require_host(u)
+    count = db.query(SpotPhoto).filter(SpotPhoto.host_id == u.id).count()
+    if count >= MAX_PHOTOS:
+        raise HTTPException(409, f"You can have up to {MAX_PHOTOS} photos. Remove one to add another.")
+    if photo.content_type not in ALLOWED_TYPES:
+        raise HTTPException(415, "Upload a JPEG, PNG, or WebP image.")
+
+    raw = photo.file.read(MAX_UPLOAD_BYTES + 1)   # reads at most one byte past the limit
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "Photos must be under 5 MB.")
+    data = prepare_photo(raw)
+    if not data:
+        raise HTTPException(422, "That file isn't a readable image.")
+
+    p = SpotPhoto(host_id=u.id, data=data, position=count)
+    db.add(p)
+    db.commit()
+    return PhotoOut(id=p.id, url=f"/photos/{p.id}")
+
+# GET /photos/{id}: returns one photo as an image. Browsers may keep it for a day, since a photo never changes.
+@app.get("/photos/{photo_id}")
+def get_photo(photo_id: str, db: DB):
+    p = db.get(SpotPhoto, photo_id)
+    if not p:
+        raise HTTPException(404, "Photo not found.")
+    return Response(content=p.data, media_type="image/jpeg",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+# GET /host/photos: the logged-in host's photos, in display order.
+# Only the ids are loaded, not the image data, so this stays fast.
+@app.get("/host/photos", response_model=list[PhotoOut])
+def list_photos(u: Me, db: DB):
+    require_host(u)
+    rows = (db.query(SpotPhoto.id).filter(SpotPhoto.host_id == u.id)
+            .order_by(SpotPhoto.position).all())
+    return [PhotoOut(id=r.id, url=f"/photos/{r.id}") for r in rows]
+
+# DELETE /host/photos/{id}: removes one of the host's photos, then renumbers the rest so the order has no gaps.
+@app.delete("/host/photos/{photo_id}", status_code=204)
+def delete_photo(photo_id: str, u: Me, db: DB):
+    p = db.get(SpotPhoto, photo_id)
+    if not p or p.host_id != u.id:
+        raise HTTPException(404, "Photo not found.")
+    db.delete(p)
+    db.flush()   # removes it before renumbering
+    remaining = (db.query(SpotPhoto).filter(SpotPhoto.host_id == u.id)
+                 .order_by(SpotPhoto.position).all())
+    for i, photo in enumerate(remaining):
+        photo.position = i
+    db.commit()
+    return Response(status_code=204)
+
 # ---------- pages ----------
 #Serves frontend HTML files for the root, login, and registration pages.
 @app.get("/", include_in_schema=False)

@@ -511,3 +511,144 @@ body {
   margin: 0.75rem 0 0;
 }
 /* <<< END DASHBOARD */
+
+
+/* The Leaflet map on the browse page. */
+.spot-map {
+  height: 380px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* Numbered pins, matching the numbers on the spot cards. */
+.map-pin span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #F2C230;
+  background: #24282C;
+  border: 2px solid #F2C230;
+  border-radius: 50%;
+}
+
+/* The selected spot's pin. */
+.map-pin.on span {
+  color: #24282C;
+  background: #F2C230;
+}
+
+/* The browse page: map on the left, list on the right, both fitting in the window. */
+.browse-layout {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 1rem;
+  height: calc(100vh - 220px);
+  height: calc(100dvh - 220px);   /* phones: the visible height, so the address bar doesn't cut it off */
+  min-height: 420px;
+}
+
+.spot-map {
+  height: 100%;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+/* The list scrolls by itself, so the map never moves. position: relative lets the
+   centering math measure each card from the top of the list. */
+.spot-panel {
+  position: relative;
+  overflow-y: auto;
+  min-height: 0;
+  height: 100%;
+  overscroll-behavior: contain;   /* when the list reaches its end, don't pass the scroll on to the page */
+  padding-bottom: 1.5rem;         /* a little space after the last card, so it's fully visible */
+}
+
+.spot-panel .spot-list {
+  margin: 0;
+}
+
+/* Phones: map on top, list scrolling underneath. */
+@media (max-width: 800px) {
+  .browse-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: 280px minmax(0, 1fr);
+    align-items: stretch;
+  }
+}
+
+/* The photo viewer on the browse page. */
+.viewer {
+  width: min(720px, calc(100% - 32px));
+  padding: 1rem;
+  color: #fff;
+  background: #2F3439;
+  border: 0;
+  border-radius: 12px;
+}
+
+.viewer::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.viewer-close {
+  display: block;
+  margin-left: auto;
+  font-size: 1.5rem;
+  color: #fff;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.viewer-img {
+  display: block;
+  width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.viewer-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  margin-top: 0.75rem;
+}
+
+.viewer-nav button {
+  width: 40px;
+  height: 40px;
+  font-size: 1.6rem;
+  line-height: 1;
+  color: #24282C;
+  background: #F2C230;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+/* Book this spot and Photos, side by side on each card. */
+.spot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;   /* buttons keep their own height instead of stretching to match */
+  gap: 0.5rem;
+}
+
+.photos-btn {
+  width: auto;           /* only as wide as its text */
+  padding: 0.35rem 0.75rem;
+  font-size: 0.9rem;
+  color: #24282C;
+  background: transparent;
+  border: 2px solid #24282C;
+}

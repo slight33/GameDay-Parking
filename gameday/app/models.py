@@ -4,8 +4,9 @@
 # The sqlalchemy imports provide core database operations and modern ORM (Object-Relational Mapping) features to map Python classes directly to database tables.
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, ForeignKey, String, Float, Integer, Boolean, DateTime
+from sqlalchemy import create_engine, ForeignKey, String, Float, Integer, Boolean, DateTime, LargeBinary
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
+
 
 import os
 # Read the database URL from the environment
@@ -117,6 +118,15 @@ class Booking(Base):
     amount: Mapped[int]                                 # price paid, in cents
     payment_intent_id: Mapped[str] = mapped_column(String, unique=True)
     request_id: Mapped[str] = mapped_column(String, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+# One photo of a host's parking spot. A host has one address, so their photos show on all their listings.
+class SpotPhoto(Base):
+    __tablename__ = "spot_photos"
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: new_id("p"))
+    host_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary)   # the image itself, always saved as a JPEG
+    position: Mapped[int] = mapped_column(default=0)   # display order; 0 shows first
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 # The events that are added the first time the app starts on an empty events table.
